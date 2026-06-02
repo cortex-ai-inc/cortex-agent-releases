@@ -47,6 +47,22 @@ log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mWARN:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# Resolve the human running this uninstaller, even under sudo (mirrors
+# install.sh). Used to make sure we never delete the logged-in user's account.
+login_user() {
+  if [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
+    printf '%s' "${SUDO_USER}"
+    return
+  fi
+  local ln
+  ln="$(logname 2>/dev/null || true)"
+  if [ -n "$ln" ] && [ "$ln" != "root" ]; then
+    printf '%s' "$ln"
+    return
+  fi
+  id -un
+}
+
 # --------------------------------------------------------------------------- #
 # OS detection
 # --------------------------------------------------------------------------- #
@@ -114,9 +130,18 @@ uninstall_linux() {
     log "Removed binary ${dir}/${BIN_NAME}"
   else
     remove_dir "$dir" "$sudo"
+    # Only remove synthetic service accounts the installer created. The agent
+    # now defaults to running as the logged-in user, so never delete that user
+    # (or any regular, non-system account / root).
     if id "$user" >/dev/null 2>&1; then
-      log "Removing service user '${user}' ..."
-      $sudo userdel "$user" 2>/dev/null || warn "could not remove user '${user}' (in use?); remove manually if desired."
+      local uid
+      uid="$(id -u "$user" 2>/dev/null || echo 0)"
+      if [ "$user" = "$(login_user)" ] || [ "$user" = "root" ] || [ "${uid:-0}" -ge 1000 ]; then
+        log "Keeping account '${user}' (logged-in / regular user, not a synthetic service account)."
+      else
+        log "Removing service user '${user}' ..."
+        $sudo userdel "$user" 2>/dev/null || warn "could not remove user '${user}' (in use?); remove manually if desired."
+      fi
     fi
   fi
 

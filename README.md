@@ -61,7 +61,7 @@ All optional, set as environment variables before running the installer:
 |----------|---------|---------|
 | `AGENT_RELEASE_TAG` | newest **stable** release | `vX.Y.Z` pins a version; `latest` installs the rolling prerelease built from `main` |
 | `AGENT_INSTALL_DIR` | `/opt/cortex-code-agent` (Linux/macOS), `C:\cortex-code-agent` (Windows) | Install directory |
-| `AGENT_SERVICE_USER` | `cortex-agent` (Linux), `root` (macOS) | Service account |
+| `AGENT_SERVICE_USER` | the user running the installer — the logged-in user (Linux), `root` (macOS) | Service account the agent runs as |
 | `AGENT_NO_SERVICE` | unset | Set to `1` to install/update the binary only and skip service setup |
 
 Examples:
@@ -92,7 +92,7 @@ installed.
 
 | OS | What it removes |
 |----|-----------------|
-| Linux | `cortex-code-agent.service` (stop + disable + delete unit), `daemon-reload`, install dir, `cortex-agent` user |
+| Linux | `cortex-code-agent.service` (stop + disable + delete unit), `daemon-reload`, install dir, and any *synthetic* service account (never the logged-in / regular user) |
 | macOS | `com.cortex-ai.code-agent` launchd daemon (`bootout`), plist, wrapper, install dir |
 | Windows | `CortexCodeAgent` service (via `nssm remove`, `sc delete` fallback), install dir |
 
@@ -101,7 +101,7 @@ Options (environment variables):
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `AGENT_INSTALL_DIR` | `/opt/cortex-code-agent` (Linux/macOS), `C:\cortex-code-agent` (Windows) | Install directory to remove |
-| `AGENT_SERVICE_USER` | `cortex-agent` | Linux service account to remove |
+| `AGENT_SERVICE_USER` | `cortex-agent` | Linux service account to remove — only removed if it's a synthetic system account; the logged-in / regular user is always kept |
 | `AGENT_KEEP_DATA` | unset | Set to `1` to keep the install directory and service account — only stop/remove the service and delete the binary |
 
 Examples:
