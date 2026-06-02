@@ -26,6 +26,9 @@
 #                       added in the UI. Written to .env; the agent authenticates
 #                       with it and registers under this machine's hostname.
 #   BACKEND_GRPC_ADDR   host:port of the backend gRPC server (written to .env).
+#   GRPC_USE_TLS        "true"/"false" — TLS to the backend (written to .env).
+#                       Use true when the gRPC endpoint terminates TLS (e.g. 443).
+#   MAX_CONCURRENT_TASKS  max simultaneous tasks the agent runs (written to .env).
 #   AGENT_RELEASE_TAG   unset = newest STABLE release (default)
 #                       vX.Y.Z = pin an exact version
 #                       latest = the rolling prerelease built from main
@@ -210,6 +213,8 @@ ensure_bind_config() {
   local path="$1" sudo="${2:-}"
   upsert_env_var "$path" "AGENT_BIND_HASH" "${AGENT_BIND_HASH:-}" "$sudo"
   upsert_env_var "$path" "BACKEND_GRPC_ADDR" "${BACKEND_GRPC_ADDR:-}" "$sudo"
+  upsert_env_var "$path" "GRPC_USE_TLS" "${GRPC_USE_TLS:-}" "$sudo"
+  upsert_env_var "$path" "MAX_CONCURRENT_TASKS" "${MAX_CONCURRENT_TASKS:-}" "$sudo"
   if [ -n "${AGENT_BIND_HASH:-}" ]; then
     log "Bind credential written to ${path}"
   else

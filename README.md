@@ -13,6 +13,18 @@ One line, on Linux, macOS, or Windows (Git Bash / MSYS):
 curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/install.sh | bash
 ```
 
+> **To bind the agent to a node**, copy the ready-to-run command from the
+> **"Add Node"** screen in the Cortex UI. It's the same script with the node's
+> bind credential and config already filled in, e.g.:
+>
+> ```bash
+> curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/install.sh \
+>   | AGENT_BIND_HASH=<hash> BACKEND_GRPC_ADDR=your-backend:443 GRPC_USE_TLS=true MAX_CONCURRENT_TASKS=1 bash
+> ```
+>
+> Those four values are written to `<install-dir>/.env` (and re-synced on every
+> re-run). Without `AGENT_BIND_HASH` the agent installs but cannot register.
+
 The installer downloads the right binary for your platform, verifies its
 checksum, installs it, and sets up (or updates) a managed service:
 
@@ -65,22 +77,68 @@ AGENT_RELEASE_TAG=latest bash -c "$(curl -fsSL https://raw.githubusercontent.com
 AGENT_NO_SERVICE=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/install.sh)"
 ```
 
+## Uninstall
+
+One line, same platforms (Linux, macOS, Windows / Git Bash):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/uninstall.sh | bash
+```
+
+This stops and removes the managed service, deletes the binary, removes the
+install directory (`.env`, `logs/`, `repos/`), and — on Linux — removes the
+service account. It's safe and idempotent: it won't error if the agent isn't
+installed.
+
+| OS | What it removes |
+|----|-----------------|
+| Linux | `cortex-code-agent.service` (stop + disable + delete unit), `daemon-reload`, install dir, `cortex-agent` user |
+| macOS | `com.cortex-ai.code-agent` launchd daemon (`bootout`), plist, wrapper, install dir |
+| Windows | `CortexCodeAgent` service (via `nssm remove`, `sc delete` fallback), install dir |
+
+Options (environment variables):
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `AGENT_INSTALL_DIR` | `/opt/cortex-code-agent` (Linux/macOS), `C:\cortex-code-agent` (Windows) | Install directory to remove |
+| `AGENT_SERVICE_USER` | `cortex-agent` | Linux service account to remove |
+| `AGENT_KEEP_DATA` | unset | Set to `1` to keep the install directory and service account — only stop/remove the service and delete the binary |
+
+Examples:
+
+```bash
+# Keep .env / logs / repos, just remove the service + binary
+AGENT_KEEP_DATA=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/uninstall.sh)"
+
+# Custom install directory
+AGENT_INSTALL_DIR=/srv/cortex bash -c "$(curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/uninstall.sh)"
+```
+
+> Runs as root where needed (uses `sudo` automatically on Linux/macOS). Reinstall
+> any time by re-running the install command from the "Add Node" screen.
+
 ## Configuration
 
-The installer seeds `<install-dir>/.env` (only if it doesn't already exist) with
-sensible defaults. Edit it to point the agent at your backend, then restart the
-service. The agent reads its configuration from environment variables; the
-service manager loads them from this `.env`.
+The agent reads its configuration from environment variables; the service
+manager loads them from `<install-dir>/.env`. The recommended path is to use the
+command from the **"Add Node"** screen — the installer writes (and re-syncs on
+every run) `AGENT_BIND_HASH`, `BACKEND_GRPC_ADDR`, `GRPC_USE_TLS` and
+`MAX_CONCURRENT_TASKS` into that `.env` for you.
 
-Common settings (see the agent docs for the full list):
+If you configure manually, set these and restart the service:
 
 ```bash
 IS_RELEASE=true
 LOG_LEVEL=INFO
-BACKEND_GRPC_ADDR=your-backend:50051
-NODE_NAME=agent-prod-01
+BACKEND_GRPC_ADDR=your-backend:443
+GRPC_USE_TLS=true            # when the backend gRPC terminates TLS (e.g. Nginx :443)
+AGENT_BIND_HASH=<hash from the Add Node screen>
 MAX_CONCURRENT_TASKS=1
 ```
+
+> The agent identifies itself by its **bind hash** (not a name): on first connect
+> the backend resolves the node and the node's name becomes this machine's
+> hostname. There is no `NODE_NAME`.
 
 ## Managing the service
 
