@@ -11,13 +11,21 @@
 # The repo is public, so no token is needed — assets are pulled straight from the
 # GitHub release CDN.
 #
-# Quick start:
-#   curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/install.sh | bash
+# Quick start (bind the agent to a node — the command shown in the UI after
+# "Add Node" already fills in the hash and backend address for you):
+#   curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/install.sh \
+#     | AGENT_BIND_HASH=<hash> BACKEND_GRPC_ADDR=<host:port> bash
 #
 # Re-running is safe and idempotent: the service is created only if missing; the
-# binary is always updated and the service restarted.
+# binary is always updated and the service restarted. AGENT_BIND_HASH and
+# BACKEND_GRPC_ADDR are re-synced into the .env on every run (without clobbering
+# the rest of the file).
 #
 # Environment knobs (all optional):
+#   AGENT_BIND_HASH     bind credential issued by the backend when the node was
+#                       added in the UI. Written to .env; the agent authenticates
+#                       with it and registers under this machine's hostname.
+#   BACKEND_GRPC_ADDR   host:port of the backend gRPC server (written to .env).
 #   AGENT_RELEASE_TAG   unset = newest STABLE release (default)
 #                       vX.Y.Z = pin an exact version
 #                       latest = the rolling prerelease built from main
@@ -181,6 +189,34 @@ ENVEOF
   log "Wrote ${path}"
 }
 
+# Upsert KEY=VALUE into an env file (replace an existing line or append a new
+# one). No-op when value is empty. Works on GNU/BSD without relying on sed -i.
+upsert_env_var() {
+  local path="$1" key="$2" value="$3" sudo="${4:-}"
+  [ -n "$value" ] || return 0
+  $sudo touch "$path"
+  local tmp
+  tmp="$(mktemp)"
+  $sudo grep -vE "^${key}=" "$path" > "$tmp" 2>/dev/null || true
+  printf '%s=%s\n' "$key" "$value" >> "$tmp"
+  $sudo cp "$tmp" "$path"
+  rm -f "$tmp"
+}
+
+# Ensure the bind credential and backend address are present in the .env. Runs
+# on every invocation (including re-installs) so a freshly issued AGENT_BIND_HASH
+# always lands in the config — without clobbering the rest of the file.
+ensure_bind_config() {
+  local path="$1" sudo="${2:-}"
+  upsert_env_var "$path" "AGENT_BIND_HASH" "${AGENT_BIND_HASH:-}" "$sudo"
+  upsert_env_var "$path" "BACKEND_GRPC_ADDR" "${BACKEND_GRPC_ADDR:-}" "$sudo"
+  if [ -n "${AGENT_BIND_HASH:-}" ]; then
+    log "Bind credential written to ${path}"
+  else
+    warn "AGENT_BIND_HASH not provided — set it in ${path} (or re-run with the command shown in the UI) before the agent can register."
+  fi
+}
+
 # --------------------------------------------------------------------------- #
 # Linux: systemd service (idempotent)
 # --------------------------------------------------------------------------- #
@@ -210,8 +246,10 @@ install_linux() {
   # Seed .env only when absent (never clobber operator config).
   if [ ! -f "${dir}/.env" ]; then
     write_env "${dir}/.env" "${dir}" "$sudo"
-    warn "Review ${dir}/.env (backend address, node name, etc.) before relying on the service."
+    warn "Review ${dir}/.env (backend address, bind hash, etc.) before relying on the service."
   fi
+  # Always sync the bind credential + backend address (idempotent).
+  ensure_bind_config "${dir}/.env" "$sudo"
 
   $sudo chown -R "${user}:${user}" "$dir"
   $sudo chmod 750 "$dest"
@@ -309,8 +347,10 @@ install_macos() {
 
   if [ ! -f "${dir}/.env" ]; then
     write_env "${dir}/.env" "${dir}" "$sudo"
-    warn "Review ${dir}/.env (backend address, node name, etc.) before relying on the service."
+    warn "Review ${dir}/.env (backend address, bind hash, etc.) before relying on the service."
   fi
+  # Always sync the bind credential + backend address (idempotent).
+  ensure_bind_config "${dir}/.env" "$sudo"
 
   if [ "${AGENT_NO_SERVICE:-0}" = "1" ]; then
     warn "AGENT_NO_SERVICE=1 — binary installed, launchd service skipped."
@@ -401,8 +441,10 @@ install_windows() {
 
   if [ ! -f "${dir}/.env" ]; then
     write_env "${dir}/.env" "$(win_path "$dir")"
-    warn "Review ${dir}/.env (backend address, node name, etc.) before relying on the service."
+    warn "Review ${dir}/.env (backend address, bind hash, etc.) before relying on the service."
   fi
+  # Always sync the bind credential + backend address (idempotent).
+  ensure_bind_config "${dir}/.env"
 
   local exe_win dir_win out_win err_win
   exe_win="$(win_path "$dest")"
