@@ -35,8 +35,9 @@
 #   AGENT_INSTALL_DIR   install directory
 #                       (default: /opt/cortex-code-agent on Linux/macOS,
 #                        C:\cortex-code-agent on Windows)
-#   AGENT_SERVICE_USER  Linux/macOS service account (default: cortex-agent on
-#                       Linux; root on macOS)
+#   AGENT_SERVICE_USER  Linux/macOS service account (default: the user running
+#                       the installer — the logged-in user, resolved through
+#                       sudo; root on macOS)
 #   AGENT_NO_SERVICE=1  install/update the binary only, skip all service setup
 set -euo pipefail
 
@@ -68,6 +69,25 @@ WORKDIR=""
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33mWARN:\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# --------------------------------------------------------------------------- #
+# Resolve the human running this installer, even under `sudo` / `curl | sudo
+# bash` (where `id -un` would report root). Used as the default service account
+# so the agent runs as the logged-in user rather than a synthetic one.
+# --------------------------------------------------------------------------- #
+login_user() {
+  if [ -n "${SUDO_USER:-}" ] && [ "${SUDO_USER}" != "root" ]; then
+    printf '%s' "${SUDO_USER}"
+    return
+  fi
+  local ln
+  ln="$(logname 2>/dev/null || true)"
+  if [ -n "$ln" ] && [ "$ln" != "root" ]; then
+    printf '%s' "$ln"
+    return
+  fi
+  id -un
+}
 
 # --------------------------------------------------------------------------- #
 # OS / arch detection -> published asset name
@@ -234,14 +254,22 @@ install_linux() {
   fi
 
   local dir="${AGENT_INSTALL_DIR:-$DEFAULT_UNIX_DIR}"
-  local user="${AGENT_SERVICE_USER:-cortex-agent}"
+  local user="${AGENT_SERVICE_USER:-$(login_user)}"
   local dest="${dir}/${BIN_NAME}"
 
-  # Service account (system user, no login shell).
+  # Service account. Defaults to the user running the installer (the logged-in
+  # user, resolved through sudo) so the agent runs under a real account instead
+  # of a synthetic 'cortex-agent' system user. Only created when it does not
+  # already exist — i.e. an explicit AGENT_SERVICE_USER naming a new account.
   if ! id "$user" >/dev/null 2>&1; then
     log "Creating service user '${user}' ..."
     $sudo useradd --system --no-create-home --shell /usr/sbin/nologin "$user"
   fi
+  # Use the account's actual primary group (a logged-in user may not have a
+  # same-named group, unlike a freshly-created system user).
+  local group
+  group="$(id -gn "$user" 2>/dev/null || echo "$user")"
+  log "Service will run as ${user}:${group}"
 
   log "Preparing ${dir} ..."
   $sudo mkdir -p "${dir}/repos" "${dir}/logs"
@@ -256,7 +284,7 @@ install_linux() {
   # Always sync the bind credential + backend address (idempotent).
   ensure_bind_config "${dir}/.env" "$sudo"
 
-  $sudo chown -R "${user}:${user}" "$dir"
+  $sudo chown -R "${user}:${group}" "$dir"
   $sudo chmod 750 "$dest"
 
   if [ "${AGENT_NO_SERVICE:-0}" = "1" ]; then
@@ -281,7 +309,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=${user}
-Group=${user}
+Group=${group}
 ExecStart=${dest}
 WorkingDirectory=${dir}
 
