@@ -38,6 +38,11 @@ Re-running the installer is safe and idempotent: the service is created only if
 it doesn't already exist, the binary is always updated, and the service is
 restarted so the new version takes effect.
 
+> **Just want to bump the version of an agent that's already installed?** Use
+> [`update.sh`](#update-an-existing-install) instead — it only swaps the binary
+> and restarts the service, without touching your `.env`, service account, or
+> service definition.
+
 ## Supported platforms
 
 | Asset | OS / arch |
@@ -76,6 +81,51 @@ AGENT_RELEASE_TAG=latest bash -c "$(curl -fsSL https://raw.githubusercontent.com
 # Just drop the binary, no service
 AGENT_NO_SERVICE=1 bash -c "$(curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/install.sh)"
 ```
+
+## Update an existing install
+
+Already have the agent running and just want to move it to a newer version?
+[`update.sh`](update.sh) does exactly that — and **nothing else**. It downloads
+the requested release, verifies its checksum, swaps the binary in place
+(preserving its owner/permissions), and restarts the existing service.
+
+It does **not** reinstall from scratch and does **not** remove anything:
+
+- it **requires** an existing install — if the binary isn't there it stops with
+  a clear message pointing you at `install.sh`;
+- it **never touches `.env`** — your `AGENT_BIND_HASH`, backend address and other
+  config stay exactly as they are;
+- it **never** creates service accounts or rewrites the systemd/launchd/nssm
+  service definition — it only restarts whatever is already configured.
+
+One line, on Linux, macOS, or Windows (Git Bash / MSYS):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/update.sh | bash
+```
+
+By default it updates to the newest **stable** release. To target a specific
+version, set `AGENT_RELEASE_TAG`:
+
+```bash
+# Update to an exact version
+AGENT_RELEASE_TAG=v1.2.3 bash -c "$(curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/update.sh)"
+
+# Move to the rolling 'latest' (main) prerelease
+AGENT_RELEASE_TAG=latest bash -c "$(curl -fsSL https://raw.githubusercontent.com/cortex-ai-inc/cortex-agent-releases/main/update.sh)"
+```
+
+Options (environment variables):
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `AGENT_RELEASE_TAG` | newest **stable** release | `vX.Y.Z` pins a version; `latest` is the rolling prerelease built from `main` |
+| `AGENT_INSTALL_DIR` | `/opt/cortex-code-agent` (Linux/macOS), `C:\cortex-code-agent` (Windows) | Install directory to update |
+| `AGENT_NO_RESTART` | unset | Set to `1` to swap the binary only and leave the service for you to restart |
+
+> Runs as root where needed (uses `sudo` automatically on Linux/macOS). On
+> Windows the service is stopped before the swap (the running `.exe` is locked)
+> and started again afterwards.
 
 ## Uninstall
 
